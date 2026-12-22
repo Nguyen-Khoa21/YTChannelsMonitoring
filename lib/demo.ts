@@ -168,14 +168,19 @@ export function createDemo(startedAt: Date = new Date(), now: () => Date = () =>
     const p = profile(`UC${suffix}`);
     const v = videoAt(p, Number(index), now().getTime());
     if (!v) return null;
+    const durationSeconds = Math.round(25 + noise(p.seed, Number(index) + 300) * 50);
     return {
       id,
       snippet: {
         title: v.title,
         publishedAt: new Date(v.publishedAt).toISOString(),
         thumbnails: { medium: { url: still(p, Number(index)) } },
+        channelId: p.id,
+        description: `${p.title}: ${v.title}`,
       },
       statistics: { viewCount: String(v.views), likeCount: String(v.likes) },
+      contentDetails: { duration: `PT${durationSeconds}S` },
+      status: { privacyStatus: "public" },
     };
   };
 
@@ -191,11 +196,13 @@ export function createDemo(startedAt: Date = new Date(), now: () => Date = () =>
         items = found.filter((p) => !!p).map(channelItem);
         break;
       }
-      case "playlistItems":
-        items = Array.from({ length: VIDEOS }, (_, i) => ({
+      case "playlistItems": {
+        const maxResults = Math.min(Number(get("maxResults") ?? VIDEOS), VIDEOS);
+        items = Array.from({ length: maxResults }, (_, i) => ({
           contentDetails: { videoId: `${get("playlistId")!.slice(2)}~${i}` },
         }));
         break;
+      }
       case "videos":
         items = ids.map(videoItem).filter((v) => !!v);
         break;

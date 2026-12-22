@@ -1,4 +1,5 @@
 import type { Video } from "./types";
+import type { VideoSource, YouTubeVideo } from "./instagram/types";
 
 const API = "https://www.googleapis.com/youtube/v3";
 const PAGE = 50;
@@ -50,7 +51,7 @@ export type YouTubeClient = {
   /** Channels YouTube no longer lists are missing from the map. */
   fetchChannels(ids: string[]): Promise<Map<string, LiveChannel>>;
   fetchUploads(playlistId: string | null): Promise<Uploads>;
-};
+} & VideoSource;
 
 const CHANNEL_ID = /^UC[\w-]{22}$/;
 const NAME = /^[\p{L}\p{N}\p{M}_.\-·]{1,100}$/u;
@@ -132,6 +133,20 @@ type ApiVideo = {
   statistics?: { viewCount?: string; likeCount?: string };
 };
 type ApiPlaylistItem = { contentDetails?: { videoId?: string } };
+type ApiVideoFull = {
+  id: string;
+  snippet?: {
+    title?: string;
+    publishedAt?: string;
+    thumbnails?: Thumbnails;
+    channelId?: string;
+    description?: string;
+    liveBroadcastContent?: string;
+  };
+  contentDetails?: { duration?: string };
+  status?: { privacyStatus?: string };
+  statistics?: { viewCount?: string; likeCount?: string };
+};
 type ApiList<T> = { items?: T[]; nextPageToken?: string };
 type ApiFailure = {
   error?: {
@@ -214,6 +229,19 @@ function failure(status: number, body: ApiFailure): YouTubeError {
   }
   if (status === 404) return new YouTubeError("not_found", "YouTube could not find that.");
   return new YouTubeError("unavailable", `YouTube returned an error (${status}). Try again shortly.`);
+}
+
+/** Parse an ISO 8601 duration string (P1DT2H3M4S) to whole seconds. Returns 0 for garbage input. */
+export function parseDuration(iso: string | undefined): number {
+  if (!iso) return 0;
+  const m = /^P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/.exec(iso);
+  if (!m) return 0;
+  const total =
+    Number(m[1] ?? 0) * 86400 +
+    Number(m[2] ?? 0) * 3600 +
+    Number(m[3] ?? 0) * 60 +
+    Number(m[4] ?? 0);
+  return Number.isFinite(total) ? total : 0;
 }
 
 export function createYouTube(apiKey: string, fetchImpl: typeof fetch = fetch): YouTubeClient {
@@ -324,5 +352,58 @@ export function createYouTube(apiKey: string, fetchImpl: typeof fetch = fetch): 
     };
   }
 
-  return { resolveChannel, fetchChannels, fetchUploads };
+  async function fetchVideos(ids: string[]): Promise<YouTubeVideo[]> {
+    if (ids.length === 0) return [];
+    const batches = await Promise.all(
+      chunk([...new Set(ids)], PAGE).map((batch) =>
+        list<ApiVideoFull>("videos", {
+          part: "snippet,contentDetails,status",
+          id: batch.join(","),
+          maxResults: String(PAGE),
+        }),
+      ),
+    );
+    return batches
+      .flatMap((b) => b.items ?? [])
+      .flatMap((item): YouTubeVideo[] => {
+        const privacyStatus = item.status?.privacyStatus;
+        const lbc = item.snippet?.liveBroadcastContent;
+        const isPublic =
+          privacyStatus === "public" && (!lbc || lbc === "none");
+        if (!isPublic) return [];
+        return [
+          {
+            id: item.id,
+            channelId: item.snippet?.channelId ?? "",
+            title: item.snippet?.title ?? "Untitled",
+            description: item.snippet?.description ?? "",
+            publishedAt: item.snippet?.publishedAt ?? "",
+            duration: parseDuration(item.contentDetails?.duration),
+            isPublic,
+          },
+        ];
+      });
+  }
+
+  async function fetchRecentVideos(channelId: string): Promise<YouTubeVideo[]> {
+    const playlistId = `UU${channelId.slice(2)}`;
+    let items: ApiPlaylistItem[];
+    try {
+      const result = await list<ApiPlaylistItem>("playlistItems", {
+        part: "contentDetails",
+        playlistId,
+        maxResults: "10",
+      });
+      items = result.items ?? [];
+    } catch (error) {
+      if (error instanceof YouTubeError && error.kind === "not_found") return [];
+      throw error;
+    }
+    const videoIds = items
+      .map((i) => i.contentDetails?.videoId)
+      .filter((id): id is string => !!id);
+    return fetchVideos(videoIds);
+  }
+
+  return { resolveChannel, fetchChannels, fetchUploads, fetchVideos, fetchRecentVideos };
 }

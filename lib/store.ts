@@ -28,6 +28,18 @@ export interface Store {
   setCache(key: string, value: unknown, ttlSeconds: number): Promise<void>;
   /** Counts up within a fixed window that starts at the first call. */
   incr(key: string, ttlSeconds: number): Promise<number>;
+  /** All records in a collection as id → value. */
+  getRecords<T>(collection: string): Promise<Record<string, T>>;
+  /** Upsert one record. */
+  putRecord(collection: string, id: string, value: unknown): Promise<void>;
+  /** Atomically write only if the id is not already present. Returns true when written. */
+  addRecord(collection: string, id: string, value: unknown): Promise<boolean>;
+  /** Remove a record. Returns true when it existed. */
+  deleteRecord(collection: string, id: string): Promise<boolean>;
+  /** Atomically acquire a named lock. Returns the owner token or null when already held. */
+  lock(name: string, ttlSeconds: number): Promise<string | null>;
+  /** Release a lock only when this process still owns it. */
+  unlock(name: string, owner: string): Promise<void>;
 }
 
 /** v2: earlier readings took views from YouTube's lagging channel total, a false baseline. */
@@ -107,6 +119,39 @@ export class RedisStore implements Store {
       .exec<[number, number]>();
     return total;
   }
+
+  async getRecords<T>(collection: string) {
+    const all = await this.redis.hgetall<Record<string, T>>(this.key(`rec:${collection}`));
+    return all ?? {};
+  }
+
+  async putRecord(collection: string, id: string, value: unknown) {
+    await this.redis.hset(this.key(`rec:${collection}`), { [id]: value });
+  }
+
+  async addRecord(collection: string, id: string, value: unknown) {
+    const result = await this.redis.hsetnx(this.key(`rec:${collection}`), id, value as string);
+    return result === 1;
+  }
+
+  async deleteRecord(collection: string, id: string) {
+    const result = await this.redis.hdel(this.key(`rec:${collection}`), id);
+    return result > 0;
+  }
+
+  async lock(name: string, ttlSeconds: number) {
+    const owner = randomUUID();
+    const result = await this.redis.set(this.key(`lock:${name}`), owner, { nx: true, ex: ttlSeconds });
+    return result === "OK" ? owner : null;
+  }
+
+  async unlock(name: string, owner: string) {
+    await this.redis.eval(
+      "if redis.call('get',KEYS[1]) == ARGV[1] then redis.call('del',KEYS[1]) end return 0",
+      [this.key(`lock:${name}`)],
+      [owner],
+    );
+  }
 }
 
 // ---- Local JSON (file or memory) ----
@@ -115,10 +160,11 @@ type Data = {
   channels: Record<string, Channel>;
   history: Record<string, HistoryFields>;
   cache: Record<string, { value: unknown; expires: number }>;
+  records: Record<string, Record<string, unknown>>;
 };
 type Backend = { load(): Promise<Data>; save(data: Data): Promise<void> };
 
-const emptyData = (): Data => ({ channels: {}, history: {}, cache: {} });
+const emptyData = (): Data => ({ channels: {}, history: {}, cache: {}, records: {} });
 
 export class JsonStore implements Store {
   private queue: Promise<unknown> = Promise.resolve();
@@ -190,6 +236,53 @@ export class JsonStore implements Store {
         expires: Date.now() + ttlSeconds * 1000,
       });
       return (entry.value = (entry.value as number) + 1);
+    }, true);
+  }
+
+  getRecords<T>(collection: string) {
+    return this.run((d) => Object.assign({}, d.records[collection] ?? {}) as Record<string, T>, false);
+  }
+
+  putRecord(collection: string, id: string, value: unknown) {
+    return this.run((d) => {
+      (d.records[collection] ??= {})[id] = structuredClone(value);
+    }, true);
+  }
+
+  addRecord(collection: string, id: string, value: unknown): Promise<boolean> {
+    return this.run((d) => {
+      const col = (d.records[collection] ??= {});
+      if (id in col) return false;
+      col[id] = structuredClone(value);
+      return true;
+    }, true);
+  }
+
+  deleteRecord(collection: string, id: string): Promise<boolean> {
+    return this.run((d) => {
+      const col = d.records[collection];
+      if (!col || !(id in col)) return false;
+      delete col[id];
+      return true;
+    }, true);
+  }
+
+  lock(name: string, ttlSeconds: number): Promise<string | null> {
+    return this.run((d) => {
+      const key = `lock:${name}`;
+      const entry = d.cache[key];
+      if (entry && entry.expires > Date.now()) return null;
+      const owner = randomUUID();
+      d.cache[key] = { value: owner, expires: Date.now() + ttlSeconds * 1000 };
+      return owner;
+    }, true);
+  }
+
+  unlock(name: string, owner: string): Promise<void> {
+    return this.run((d) => {
+      const key = `lock:${name}`;
+      const entry = d.cache[key];
+      if (entry?.value === owner) delete d.cache[key];
     }, true);
   }
 }

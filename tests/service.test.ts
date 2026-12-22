@@ -23,6 +23,8 @@ function setup() {
       return found ? [[id, found] as const] : [];
     }))),
     fetchUploads: vi.fn(async (_: string | null): Promise<Uploads> => ({ views: 0, likes: 7, partial: false, videos: [] })),
+    fetchVideos: async () => [],
+    fetchRecentVideos: async () => [],
   };
   const store: Store = memoryStore();
   const service = createService({ store, youtube, demo: false, now: () => new Date(clock) });

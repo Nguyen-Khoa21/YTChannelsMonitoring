@@ -5,35 +5,15 @@ import { ago, fullNumber, METRICS, MISSING, number, type Metric } from "@/lib/fo
 import { RANGES, type RangeKey } from "@/lib/gains";
 import type { DashboardData } from "@/lib/types";
 import { AddChannel } from "./AddChannel";
+import { api, messageOf } from "./api";
 import { ChannelCard } from "./ChannelCard";
 import { Delta } from "./Delta";
+import { Nav } from "./Nav";
 import { Segmented } from "./Segmented";
 import { totals } from "./series";
 import { Trend } from "./Trend";
 
 const POLL_MS = 60_000;
-
-/** Calls the API; a signed-out answer goes to the login page. */
-async function api<T>(path: string, init?: RequestInit): Promise<T> {
-  let response: Response;
-  try {
-    response = await fetch(path, { cache: "no-store", ...init });
-  } catch (e) {
-    if (e instanceof DOMException && e.name === "AbortError") throw e;
-    throw new Error("The dashboard could not be reached. Check your connection.");
-  }
-  if (response.status === 401) {
-    window.location.assign("/login");
-    throw new Error("You are signed out.");
-  }
-  const body = await response.json().catch(() => null);
-  if (!response.ok || body === null) {
-    throw new Error(body?.error ?? "Something went wrong on the server.");
-  }
-  return body as T;
-}
-
-const messageOf = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong.");
 
 function Status({ updatedAt, failing }: { updatedAt: string; failing: boolean }) {
   const [now, setNow] = useState(() => Date.now());
@@ -139,6 +119,7 @@ export function Dashboard() {
         <h1>My channels</h1>
         <div className="top-actions">
           {data && <Status updatedAt={data.updatedAt} failing={error !== null} />}
+          <Nav />
           <button type="button" className="text-button" onClick={signOut}>Sign out</button>
         </div>
       </header>

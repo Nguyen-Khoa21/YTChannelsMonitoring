@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { createYouTube, parseChannelInput, YouTubeError } from "@/lib/youtube";
+import { createYouTube, parseChannelInput, parseDuration, YouTubeError } from "@/lib/youtube";
 
 const ID = "UC1234567890abcdefghi_-A";
 
@@ -178,5 +178,103 @@ describe("errors", () => {
     await expect(fakeYouTube(() => new Response("<html>")).client.fetchChannels([ID])).rejects.toMatchObject({
       kind: "unavailable",
     });
+  });
+});
+
+describe("parseDuration", () => {
+  it.each([
+    ["PT30S", 30],
+    ["PT1M30S", 90],
+    ["PT1H", 3600],
+    ["P1DT2H3M4S", 86400 + 7200 + 180 + 4],
+    ["P0D", 0],
+    ["PT0S", 0],
+    ["PT1M", 60],
+    ["", 0],
+    ["garbage", 0],
+    [undefined, 0],
+  ] as [string | undefined, number][])("parses %s -> %i", (iso, expected) => {
+    expect(parseDuration(iso)).toBe(expected);
+  });
+});
+
+describe("fetchVideos", () => {
+  function videoItem(id: string, privacyStatus = "public", lbc = "none") {
+    return {
+      id,
+      snippet: { title: `T ${id}`, channelId: "UCx", publishedAt: "2026-01-01T00:00:00Z", description: "d", liveBroadcastContent: lbc },
+      contentDetails: { duration: "PT45S" },
+      status: { privacyStatus },
+    };
+  }
+
+  it("filters out non-public videos", async () => {
+    const { client } = fakeYouTube((resource, p) => {
+      if (resource === "videos") {
+        const ids = p.get("id")!.split(",");
+        return { items: ids.map((id) => videoItem(id, id === "v2" ? "private" : "public")) };
+      }
+      return {};
+    });
+    const result = await client.fetchVideos(["v1", "v2", "v3"]);
+    expect(result.map((v) => v.id)).toEqual(["v1", "v3"]);
+  });
+
+  it("filters out live/upcoming broadcasts", async () => {
+    const { client } = fakeYouTube(() => ({
+      items: [videoItem("v1", "public", "live"), videoItem("v2", "public", "none")],
+    }));
+    const result = await client.fetchVideos(["v1", "v2"]);
+    expect(result.map((v) => v.id)).toEqual(["v2"]);
+  });
+
+  it("parses duration and sets fields", async () => {
+    const { client } = fakeYouTube(() => ({ items: [videoItem("v1")] }));
+    const [v] = await client.fetchVideos(["v1"]);
+    expect(v).toMatchObject({ id: "v1", duration: 45, isPublic: true, channelId: "UCx" });
+  });
+
+  it("returns empty array for empty input", async () => {
+    const { client } = fakeYouTube(() => ({}));
+    expect(await client.fetchVideos([])).toEqual([]);
+  });
+});
+
+describe("fetchRecentVideos", () => {
+  const CH = "UCaaaaaaaaaaaaaaaaaaaaaa";
+
+  it("uses the UU playlist and fetches videos", async () => {
+    const { client, mock } = fakeYouTube((resource, p) => {
+      if (resource === "playlistItems") {
+        expect(p.get("playlistId")).toBe(`UU${CH.slice(2)}`);
+        expect(p.get("maxResults")).toBe("10");
+        return { items: [{ contentDetails: { videoId: "v1" } }] };
+      }
+      if (resource === "videos") {
+        return {
+          items: [{
+            id: "v1",
+            snippet: { title: "T", channelId: CH, publishedAt: "2026-01-01T00:00:00Z", description: "d", liveBroadcastContent: "none" },
+            contentDetails: { duration: "PT30S" },
+            status: { privacyStatus: "public" },
+          }],
+        };
+      }
+      return {};
+    });
+    const result = await client.fetchRecentVideos(CH);
+    expect(result).toHaveLength(1);
+    expect(result[0]).toMatchObject({ id: "v1", duration: 30 });
+    void mock;
+  });
+
+  it("returns empty array when playlist is not found", async () => {
+    const { client } = fakeYouTube((resource) => {
+      if (resource === "playlistItems") {
+        return Response.json({ error: { errors: [{ reason: "playlistNotFound" }] } }, { status: 404 });
+      }
+      return {};
+    });
+    expect(await client.fetchRecentVideos(CH)).toEqual([]);
   });
 });

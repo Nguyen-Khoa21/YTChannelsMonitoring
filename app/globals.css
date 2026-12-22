@@ -276,6 +276,101 @@ tbody th { font-weight: 400; }
 .videos a { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: 14px; line-height: 1.35; overflow-wrap: anywhere; }
 .card > .text-button { justify-self: start; }
 
+/* Nav */
+.nav { display: flex; gap: 2px; }
+.nav-link {
+  min-height: 32px;
+  padding: 0 10px;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink-2);
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+  text-decoration: none;
+}
+.nav-link:hover { background: var(--wash); color: var(--ink); text-decoration: none; }
+.nav-link[aria-current] { background: var(--wash); color: var(--ink); font-weight: 600; }
+
+/* Instagram page */
+.ig-section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; padding: 20px 24px; }
+.ig-section h2:focus { outline: none; }
+.ig-setup { display: grid; gap: 8px; }
+.ig-setup ul { padding-left: 20px; list-style: disc; }
+.ig-link { text-decoration: underline; text-underline-offset: 2px; }
+.ig-name { font-weight: 550; overflow-wrap: anywhere; }
+
+.ig-select {
+  width: 100%;
+  min-width: 0;
+  min-height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--control-line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 400;
+}
+.ig-select:disabled { opacity: 0.6; }
+
+.ig-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 16px 0; border-top: 1px solid var(--line); }
+.ig-list > :first-child { padding-top: 0; border-top: 0; }
+.ig-list > :last-child { padding-bottom: 0; }
+.ig-row-head { display: flex; flex-wrap: wrap; align-items: start; justify-content: space-between; gap: 6px 16px; }
+.ig-row-head > div { flex: 1 1 240px; min-width: 0; }
+.ig-row-head .note { overflow-wrap: anywhere; }
+.ig-row-actions { display: flex; align-items: center; gap: 20px; }
+.ig-choice { display: flex; flex-wrap: wrap; gap: 8px; }
+.ig-choice .ig-select { flex: 1 1 240px; width: auto; }
+.ig-account { grid-template-columns: minmax(0, 1fr) minmax(0, 260px); align-items: center; gap: 6px 16px; }
+.ig-account > p { grid-column: 1 / -1; }
+
+.ig-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; max-width: 640px; }
+.ig-form .field .note { font-weight: 400; }
+.ig-form > .button { justify-self: start; }
+.ig-file { display: grid; gap: 6px; }
+.ig-file > span { font-weight: 550; }
+.ig-drop {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: 96px;
+  padding: 16px;
+  border: 1px dashed var(--control-line);
+  border-radius: 8px;
+  color: var(--ink-2);
+  text-align: center;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.ig-drop strong { color: var(--ink); }
+.ig-drop:hover, .ig-drop-over { background: var(--wash); }
+.ig-drop-over { border-color: var(--accent); }
+.ig-drop:focus-within { outline: 2px solid var(--series); outline-offset: 2px; }
+.ig-drop[data-disabled] { background: none; opacity: 0.6; cursor: default; }
+.ig-uploading { display: grid; gap: 6px; }
+.ig-progress-row { display: flex; align-items: center; gap: 16px; font-variant-numeric: tabular-nums; }
+.ig-progress { flex: 1; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.ig-progress > div { height: 100%; background: var(--accent); }
+.ig-empty { display: grid; gap: 8px; color: var(--ink-2); }
+.ig-empty ol { display: grid; gap: 4px; margin: 0; padding-left: 20px; }
+
+/* Each status has its own words and its own shape, never only a color. */
+.ig-status { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; overflow-wrap: anywhere; }
+.ig-status::before { content: ""; flex: none; width: 10px; height: 10px; }
+.ig-status-waiting::before { border: 2px solid var(--control-line); border-radius: 50%; }
+.ig-status-processing::before { border-radius: 50%; background: var(--series); }
+.ig-status-posted::before { border-radius: 2px; background: var(--good); }
+.ig-status-failed::before { border-radius: 1px; background: var(--down); transform: rotate(45deg); }
+
+@media (max-width: 640px) {
+  .ig-section { padding: 16px; }
+  .ig-account { grid-template-columns: minmax(0, 1fr); }
+}
+
 /* Login */
 .login { display: grid; place-items: center; min-height: 100vh; min-height: 100dvh; padding: 24px 16px; }
 .login-card { display: grid; gap: 16px; width: min(100%, 380px); padding: 28px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }

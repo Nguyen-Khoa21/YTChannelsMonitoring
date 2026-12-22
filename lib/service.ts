@@ -241,15 +241,21 @@ export function createService({ store, youtube, demo, now = () => new Date() }: 
   };
 }
 
-function service() {
+/** Null means sample data, which only ever happens on your own computer. */
+export function youtubeKey(): string | null {
   const key = process.env.YOUTUBE_API_KEY?.trim();
-  if (key) return createService({ store: getStore(), youtube: createYouTube(key), demo: false });
+  if (key) return key;
   if (process.env.VERCEL) {
     throw new SetupError(
       "No YouTube API key is set. In Vercel, add YOUTUBE_API_KEY under Environment Variables, then redeploy.",
     );
   }
-  return createService(demoDeps());
+  return null;
+}
+
+function service() {
+  const key = youtubeKey();
+  return createService(key ? { store: getStore(), youtube: createYouTube(key), demo: false } : demoDeps());
 }
 
 export const getDashboard = async () => service().getDashboard();

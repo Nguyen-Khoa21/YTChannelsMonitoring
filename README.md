@@ -43,6 +43,61 @@ npx vercel --prod
 
 Open the address it prints, sign in, and add your channels.
 
+## Post to Instagram automatically
+
+Queue a finished video file on the **Instagram** page. When you publish that video on YouTube, the dashboard finds the matching file and posts it as a Reel, with the YouTube title and description as the caption. Your computer can be off once the file is queued.
+
+### 1. Prepare Instagram
+
+Each account must be **public** and a **professional** account (Business or Creator). In the Instagram app, look for the account type setting in **Settings**.
+
+### 2. Create a Meta app
+
+You need one app for all your accounts.
+
+1. Open [Meta's app dashboard](https://developers.facebook.com/apps/), register as a developer if asked, and click **Create App**.
+2. You can skip connecting a business. Choose the **Other** use case, then the **Business** app type.
+3. In the new app, find the **Instagram** product and click **Set up**.
+4. In the left menu, open **Instagram > API setup with Instagram login**.
+5. Add each Instagram account and sign in to it when asked. If an account doesn't show up, give it the **Instagram Tester** role under **App roles > Roles**, then accept the invite on instagram.com under **Settings > Website permissions > Apps and websites > Tester invites**.
+6. Click **Generate token** next to each account and copy the token.
+
+Meta renames these menus from time to time, so labels may differ a little. You don't need App Review for accounts you own.
+
+### 3. Add file storage
+
+1. In your project on vercel.com, open **Storage** and create a **Blob** store. Choose **Public** access, because Instagram downloads the file from its address. You can't change this later.
+2. Connect it to this project for **Production**, and tick **Add a read-write token env var to this connection**.
+
+Each file gets a long random address, and is deleted once it's posted.
+
+### 4. Add the tokens
+
+In **Settings > Environment Variables**, add this for **Production**:
+
+| Name | Value |
+|---|---|
+| `INSTAGRAM_TOKENS` | The token from step 2. For several accounts, separate the tokens with commas |
+
+Tokens work like passwords. Paste them only into Vercel. The dashboard renews them for you, so you add each one once.
+
+### 5. Redeploy and connect
+
+1. In Vercel, open **Deployments**, and choose **Redeploy** on the latest one so it picks up the new settings.
+2. On the dashboard, open **Instagram** and choose which account each channel posts to.
+3. Queue a file, then publish that video on YouTube.
+
+**Check the first Reel in a private browser window, signed out.** Meta says test posts from an unpublished app can be hidden from everyone without a role on it, and doesn't say whether this includes Reels. If yours is hidden, the app has to be published in Meta's dashboard, which can require verifying a business.
+
+### What it does and doesn't do
+
+- **Matching:** the file must have the same length as the YouTube video, give or take a second. If none or several fit, nothing is posted and the page asks you to choose.
+- **Videos of similar length:** if you queue only one of two videos with nearly equal lengths, the wrong one could match. Fill in **YouTube title** when you add the file and the title has to match too.
+- **Timing:** usually within a few minutes of YouTube's notice. If a notice doesn't arrive, opening the Instagram page checks for new videos, and so does the daily save. The same goes for a post Instagram is still preparing after about 4 minutes: it finishes at the next check.
+- **What counts:** public videos published after you connected the account. Scheduled videos count once they go public. Unlisted, private and live videos don't.
+- **File rules:** MP4 or MOV, 3 seconds to 15 minutes, up to 300 MB. Up to 900 MB can wait at once, because Vercel's free storage is 1 GB.
+- **Old files:** a file that is never matched is deleted after 60 days.
+
 ## Run it on this computer
 
 ```powershell

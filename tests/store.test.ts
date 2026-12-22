@@ -31,10 +31,19 @@ function fakeUpstash() {
         return hash(key).delete(args[0]) ? 1 : 0;
       case "get":
         return values.get(key) ?? null;
-      case "set":
+      case "set": {
+        const options = args.slice(1).map((a) => a.toLowerCase());
+        if (options.includes("nx") && values.has(key)) return null;
         values.set(key, args[0]);
-        ttl.set(key, Number(args[2]));
+        ttl.set(key, Number(options[options.indexOf("ex") + 1]));
         return "OK";
+      }
+      case "eval": {
+        // Only the unlock script: delete the key when it still holds the owner's token.
+        const [, lockKey, owner] = args;
+        if (values.get(lockKey) === owner) values.delete(lockKey);
+        return 0;
+      }
       case "incr":
         values.set(key, String(Number(values.get(key) ?? 0) + 1));
         return Number(values.get(key));
@@ -116,11 +125,35 @@ describe.each(stores)("%s store", (_name, open) => {
     expect(await store.incr("login", 900)).toBe(1);
     expect(await store.incr("login", 900)).toBe(2);
   });
+
+  it("keeps records by collection", async () => {
+    expect(await store.getRecords("things")).toEqual({});
+    await store.putRecord("things", "a", { n: 1, list: ["x"], none: null });
+    await store.putRecord("things", "a", { n: 2 });
+    expect(await store.addRecord("things", "a", { n: 3 })).toBe(false);
+    expect(await store.addRecord("things", "b", { n: 4 })).toBe(true);
+    await store.putRecord("others", "a", { n: 5 });
+    expect(await store.getRecords("things")).toEqual({ a: { n: 2 }, b: { n: 4 } });
+    expect(await store.deleteRecord("things", "a")).toBe(true);
+    expect(await store.deleteRecord("things", "a")).toBe(false);
+    expect(await store.getRecords("things")).toEqual({ b: { n: 4 } });
+  });
+
+  it("gives a lock to one caller, and only its owner can release it", async () => {
+    const owners = await Promise.all([1, 2, 3].map(() => store.lock("job", 60)));
+    const [owner] = owners.filter((o) => o !== null);
+    expect(owners.filter((o) => o !== null)).toHaveLength(1);
+    await store.unlock("job", "someone-else");
+    expect(await store.lock("job", 60)).toBeNull();
+    await store.unlock("job", owner!);
+    expect(await store.lock("job", 60)).toEqual(expect.any(String));
+  });
 });
 
 it("sets redis expiry times", () => {
   expect(upstash.ttl.get("ytd:cache:k")).toBe(60);
   expect(upstash.ttl.get("ytd:count:login")).toBe(900);
+  expect(upstash.ttl.get("ytd:lock:job")).toBe(60);
 });
 
 describe("local store", () => {
@@ -133,6 +166,9 @@ describe("local store", () => {
       vi.advanceTimersByTime(10_001);
       expect(await store.getCache("k")).toBeNull();
       expect(await store.incr("n", 10)).toBe(1);
+      await store.lock("job", 10);
+      vi.advanceTimersByTime(10_001);
+      expect(await store.lock("job", 10)).not.toBeNull();
     } finally {
       vi.useRealTimers();
     }
