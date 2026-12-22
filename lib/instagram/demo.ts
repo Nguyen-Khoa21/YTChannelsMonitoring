@@ -25,7 +25,7 @@ async function seed(store: Store, youtube: VideoSource) {
   const [sticks, pixels] = await store.listChannels();
 
   const link = async (channelId: string, index: number): Promise<InstagramLink> => {
-    const { id: accountId, username } = await clients[index].me();
+    const [{ id: accountId, username }] = await clients[index].accounts();
     const made = { channelId, accountId, username, linkedAt: ago(5 * 24) };
     await store.putRecord("ig:links", channelId, made);
     return made;
@@ -98,7 +98,7 @@ async function seed(store: Store, youtube: VideoSource) {
 async function start(): Promise<InstagramDeps> {
   const { store, youtube } = demoDeps();
   await seed(store, youtube);
-  const accounts = await Promise.all(clients.map((client) => client.me()));
+  const accounts = (await Promise.all(clients.map((client) => client.accounts()))).flat();
   return {
     store,
     youtube,

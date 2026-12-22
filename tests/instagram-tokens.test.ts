@@ -18,6 +18,9 @@ function setup(envTokens: string[]) {
     used.push(token);
     const account = valid.get(token);
     if (!account) return Response.json({ error: { code: 190, message: "expired" } }, { status: 400 });
+    if (url.pathname.endsWith("/assigned_instagram_accounts")) {
+      return Response.json({ data: account.split(",").map((id) => ({ id, username: `name-${id}` })) });
+    }
     if (url.pathname.includes("refresh")) {
       valid.set(`${token}+`, account);
       return Response.json({ access_token: `${token}+`, token_type: "bearer", expires_in: 5_184_000 });
@@ -58,6 +61,25 @@ describe("access keys", () => {
     }
   });
 
+  it("can cover several accounts, and are checked weekly without changing", async () => {
+    const t = setup(["EAAx"]);
+    t.valid.set("EAAx", "ig1,ig2");
+    expect(await t.accounts.list()).toEqual([
+      { id: "ig1", username: "name-ig1" },
+      { id: "ig2", username: "name-ig2" },
+    ]);
+    await expect(t.accounts.getClient("ig2")).resolves.toBeDefined();
+    await expect(t.accounts.getClient("ig3")).rejects.toMatchObject({ kind: "auth" });
+    t.pass(DAY);
+    await t.accounts.refresh();
+    expect(t.used).toEqual(["EAAx", "EAAx"]);
+    t.valid.clear();
+    t.pass(7 * DAY);
+    await t.accounts.refresh();
+    expect((await t.accounts.list()).map((a) => a.error)).toEqual([expect.any(String), expect.any(String)]);
+    await expect(t.accounts.getClient("ig2")).rejects.toMatchObject({ kind: "auth" });
+  });
+
   it("that fail are listed apart and tried again after a minute", async () => {
     const t = setup(["bad", "worse", "one"]);
     const list = await t.accounts.list();
@@ -81,12 +103,12 @@ describe("access keys", () => {
     t.pass(DAY);
     await t.accounts.refresh();
     expect(t.used).toEqual(["one", "one"]);
-    await (await t.accounts.getClient("ig1")).me();
+    await (await t.accounts.getClient("ig1")).accounts();
     expect(t.used.at(-1)).toBe("one+");
     t.pass(6 * DAY);
     await t.accounts.refresh();
     expect(t.used.at(-1)).toBe("one+");
-    await (await t.accounts.getClient("ig1")).me();
+    await (await t.accounts.getClient("ig1")).accounts();
     expect(t.used.at(-1)).toBe("one++");
   });
 
@@ -112,7 +134,7 @@ describe("access keys", () => {
     await t.accounts.refresh();
     const both = t.make(["one", "one-b"]);
     expect(await both.list()).toEqual([{ id: "ig1", username: "name-ig1" }]);
-    expect((await (await both.getClient("ig1")).me()).id).toBe("ig1");
+    expect((await (await both.getClient("ig1")).accounts())[0].id).toBe("ig1");
     await t.make(["one-b"]).refresh();
     expect(Object.keys(await t.store.getRecords("ig:tokens"))).toHaveLength(1);
   });

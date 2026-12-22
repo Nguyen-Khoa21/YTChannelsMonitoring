@@ -150,16 +150,20 @@ export type ContainerStatus = {
   detail?: string;
 };
 
-/** One Instagram account, already holding its access token. Every method may throw InstagramError. */
+/** Instagram, already holding an access token. Every method may throw InstagramError. */
 export type InstagramClient = {
-  me(): Promise<{ id: string; username: string }>;
+  /** The accounts this token may use, at least one. */
+  accounts(): Promise<{ id: string; username: string }[]>;
   createReel(input: { accountId: string; videoUrl: string; caption: string }): Promise<string>;
   containerStatus(containerId: string): Promise<ContainerStatus>;
   /** Returns the new post's media id. */
   publish(input: { accountId: string; containerId: string }): Promise<string>;
   permalink(mediaId: string): Promise<string | null>;
-  /** Extends the token by 60 days. Only works once it is 24 hours old. */
-  refreshToken(): Promise<{ token: string; expiresIn: number }>;
+  /**
+   * Returns the token to use from now on. An Instagram login token is extended by 60 days, once it
+   * is 24 hours old. A Unified login token is only checked, and comes back unchanged.
+   */
+  refreshToken(): Promise<string>;
 };
 
 /** The message is written for the user and never contains a token. */

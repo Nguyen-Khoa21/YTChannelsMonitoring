@@ -9,24 +9,73 @@ const MEDIA = "11122233344";
 
 type MockHandler = (url: URL, init: RequestInit | undefined) => Response | object;
 
-function fakeInstagram(handler: MockHandler) {
+function fakeInstagram(handler: MockHandler, token = TOKEN) {
   const mock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input));
     const result = handler(url, init);
     return result instanceof Response ? result : Response.json(result);
   });
-  return { mock, client: createInstagram(TOKEN, mock as unknown as typeof fetch) };
+  return { mock, client: createInstagram(token, mock as unknown as typeof fetch) };
 }
 
-describe("me", () => {
+describe("Unified login keys", () => {
+  const UNIFIED = "EAAunified123";
+  const host = (call: unknown[]) => new URL(String(call[0])).host;
+
+  it("use graph.facebook.com for every request", async () => {
+    const { client, mock } = fakeInstagram(
+      () => ({ id: "1", status_code: "FINISHED", permalink: "https://x/", data: [{ id: "1", username: "u" }] }),
+      UNIFIED,
+    );
+    await client.accounts();
+    await client.createReel({ accountId: ACCOUNT, videoUrl: "https://v.com/v.mp4", caption: "cap" });
+    await client.containerStatus(CONTAINER);
+    await client.publish({ accountId: ACCOUNT, containerId: CONTAINER });
+    await client.permalink(MEDIA);
+    expect(mock.mock.calls.map(host)).toEqual(Array(5).fill("graph.facebook.com"));
+  });
+
+  it("list every account they cover", async () => {
+    const { client, mock } = fakeInstagram(
+      () => new Response('{"data":[{"id":"17841400000000001","username":"a"},{"id":17841400000000003,"username":"b"}],"paging":{}}'),
+      UNIFIED,
+    );
+    expect(await client.accounts()).toEqual([
+      { id: "17841400000000001", username: "a" },
+      { id: "17841400000000003", username: "b" },
+    ]);
+    expect(new URL(String(mock.mock.calls[0][0])).pathname).toBe("/v27.0/me/assigned_instagram_accounts");
+  });
+
+  it("explain what to do when they cover no account", async () => {
+    const { client } = fakeInstagram(() => ({ data: [] }), UNIFIED);
+    await expect(client.accounts()).rejects.toMatchObject({
+      kind: "rejected",
+      message: expect.stringContaining("business_management"),
+    });
+  });
+
+  it("are checked instead of renewed, and stay the same", async () => {
+    const { client, mock } = fakeInstagram(() => ({ data: [{ id: "1", username: "u" }] }), UNIFIED);
+    expect(await client.refreshToken()).toBe(UNIFIED);
+    expect(String(mock.mock.calls[0][0])).not.toContain("refresh_access_token");
+  });
+
+  it("name their own permission when they may not post", async () => {
+    const { client } = fakeInstagram(() => Response.json({ error: { code: 10 } }, { status: 400 }), UNIFIED);
+    await expect(client.accounts()).rejects.toMatchObject({ message: expect.stringContaining(" instagram_content_publish ") });
+  });
+});
+
+describe("accounts", () => {
   it("returns id and username from a plain object", async () => {
     const { client } = fakeInstagram(() => ({ user_id: ACCOUNT, username: "myuser" }));
-    expect(await client.me()).toEqual({ id: ACCOUNT, username: "myuser" });
+    expect(await client.accounts()).toEqual([{ id: ACCOUNT, username: "myuser" }]);
   });
 
   it("accepts a data-array response", async () => {
     const { client } = fakeInstagram(() => ({ data: [{ user_id: ACCOUNT, username: "u" }] }));
-    expect(await client.me()).toMatchObject({ id: ACCOUNT });
+    expect(await client.accounts()).toMatchObject([{ id: ACCOUNT }]);
   });
 
   it("handles a large integer user_id without losing precision", async () => {
@@ -34,13 +83,13 @@ describe("me", () => {
     const { client } = fakeInstagram(() =>
       new Response('{"user_id":9999999999999999,"username":"u"}'),
     );
-    const { id } = await client.me();
+    const [{ id }] = await client.accounts();
     expect(id).toBe("9999999999999999");
   });
 
   it("sends access_token as a query param, never in the URL path", async () => {
     const { client, mock } = fakeInstagram(() => ({ user_id: "1", username: "u" }));
-    await client.me();
+    await client.accounts();
     const [url] = mock.mock.calls[0];
     expect(new URL(String(url)).searchParams.get("access_token")).toBe(TOKEN);
     expect(String(url).replace(TOKEN, "")).not.toContain("test_token");
@@ -96,7 +145,7 @@ describe("unusable replies", () => {
 
   it("does not return an account without an id", async () => {
     const { client } = fakeInstagram(() => ({ username: "u" }));
-    await expect(client.me()).rejects.toMatchObject({ kind: "temporary" });
+    await expect(client.accounts()).rejects.toMatchObject({ kind: "temporary" });
   });
 });
 
@@ -131,10 +180,11 @@ describe("refreshToken", () => {
       expires_in: 5184000,
     }));
     const result = await client.refreshToken();
-    expect(result).toEqual({ token: "new_token", expiresIn: 5184000 });
+    expect(result).toBe("new_token");
     const [url] = mock.mock.calls[0];
     expect(String(url)).toContain("refresh_access_token");
     expect(String(url)).not.toContain("v27.0");
+    expect(String(url)).toMatch(/^https:\/\/graph\.instagram\.com\//);
   });
 });
 
@@ -142,7 +192,7 @@ describe("error mapping", () => {
   function failWith(code: number, extra?: Partial<{ is_transient: boolean; error_subcode: number; message: string }>) {
     return fakeInstagram(() =>
       Response.json({ error: { code, message: "err", ...extra } }, { status: 400 }),
-    ).client.me();
+    ).client.accounts();
   }
 
   it("maps code 190 to auth", async () => {
@@ -193,19 +243,19 @@ describe("error mapping", () => {
 
   it("maps HTTP 429 to temporary", async () => {
     const { client } = fakeInstagram(() => Response.json({}, { status: 429 }));
-    await expect(client.me()).rejects.toMatchObject({ kind: "temporary" });
+    await expect(client.accounts()).rejects.toMatchObject({ kind: "temporary" });
   });
 
   it("maps 5xx to temporary", async () => {
     const { client } = fakeInstagram(() => Response.json({}, { status: 503 }));
-    const err = await client.me().catch((e: unknown) => e);
+    const err = await client.accounts().catch((e: unknown) => e);
     expect((err as InstagramError).kind).toBe("temporary");
   });
 
   it("maps a network failure to temporary", async () => {
     const badFetch = vi.fn(async () => { throw new Error("ECONNREFUSED"); });
     const client = createInstagram(TOKEN, badFetch as unknown as typeof fetch);
-    const err = await client.me().catch((e: unknown) => e);
+    const err = await client.accounts().catch((e: unknown) => e);
     expect((err as InstagramError).kind).toBe("temporary");
   });
 
@@ -216,7 +266,7 @@ describe("error mapping", () => {
         { status: 400 },
       ),
     );
-    const err = await client.me().catch((e: unknown) => e);
+    const err = await client.accounts().catch((e: unknown) => e);
     expect((err as InstagramError).message).not.toContain(TOKEN);
   });
 });

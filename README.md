@@ -55,14 +55,17 @@ Each account must be **public** and a **professional** account (Business or Crea
 
 You need one app for all your accounts.
 
-1. Open [Meta's app dashboard](https://developers.facebook.com/apps/), register as a developer if asked, and click **Create App**.
-2. You can skip connecting a business. Choose the **Other** use case, then the **Business** app type.
-3. In the new app, find the **Instagram** product and click **Set up**.
-4. In the left menu, open **Instagram > API setup with Instagram login**.
-5. Add each Instagram account and sign in to it when asked. If an account doesn't show up, give it the **Instagram Tester** role under **App roles > Roles**, then accept the invite on instagram.com under **Settings > Website permissions > Apps and websites > Tester invites**.
-6. Click **Generate token** next to each account and copy the token.
+1. Open [Meta's app dashboard](https://developers.facebook.com/apps/), register as a developer if asked, and click **Create App**. Choose **Manage messaging & content on Instagram** if you're asked for a use case. In an app that already exists, find the **Instagram** product instead.
+2. Open **API setup with Unified login** and connect a business portfolio with **+ Business portfolio**. If you have none, create one there or at [business.facebook.com](https://business.facebook.com/). It's free. The remaining steps appear once it's connected.
+3. Under **Configure your app**, click **Create new configuration**. Check that the permissions include `instagram_basic` and `instagram_content_publish`, and that the token expiration is **Never**. Then click **Use this configuration**. If it asks for a redirect URL, enter your dashboard's address.
+4. Under **Generate access tokens**, click **Add account** and invite each Instagram account as an **Instagram Tester**. Accept each invite on instagram.com under **Settings > Website permissions > Apps and websites > Tester invites**.
+5. Click **Generate token**, pick your business portfolio and the Instagram account, and copy the token. Meta shows it only once.
 
 Meta renames these menus from time to time, so labels may differ a little. You don't need App Review for accounts you own.
+
+If the dashboard later says a key has no Instagram account, edit the configuration to add the `business_management` permission and generate the token again.
+
+An older app may still offer **API setup with Instagram login**. Its tokens work too. Tokens from **API setup with Facebook login** haven't been tried with this dashboard.
 
 ### 3. Add file storage
 
@@ -79,7 +82,7 @@ In **Settings > Environment Variables**, add this for **Production**:
 |---|---|
 | `INSTAGRAM_TOKENS` | The token from step 2. For several accounts, separate the tokens with commas |
 
-Tokens work like passwords. Paste them only into Vercel. The dashboard renews them for you, so you add each one once.
+Tokens work like passwords. Paste them only into Vercel. You add each one once: Unified login tokens set to never expire don't need renewing, and the dashboard renews Instagram login tokens for you.
 
 ### 5. Redeploy and connect
 

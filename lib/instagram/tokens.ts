@@ -1,7 +1,8 @@
 /**
- * The access keys in INSTAGRAM_TOKENS, one long-lived token per account.
+ * The access keys in INSTAGRAM_TOKENS. A Unified login key can cover several accounts, an
+ * Instagram login key covers one.
  *
- * Instagram replaces a token when it is renewed, and the environment variable cannot be changed
+ * Instagram login tokens are replaced when they are renewed, and the environment variable cannot be changed
  * from here, so the current one is kept in the database. It is encrypted with the original from
  * the environment, so a copy of the database alone reveals nothing.
  */
@@ -19,8 +20,7 @@ const FAILURE_SECONDS = 60;
 const NO_KEY = "This Instagram account has no working access key. Create a new one and update INSTAGRAM_TOKENS in Vercel.";
 
 type TokenRecord = {
-  userId: string;
-  username: string;
+  accounts: { id: string; username: string }[];
   encryptedToken: string;
   tokenKnownSince: string; // ISO
   lastRefreshedAt?: string; // ISO
@@ -57,23 +57,22 @@ export function createAccounts(
 ) {
   const readRecords = () => store.getRecords<TokenRecord>(TOKENS);
 
-  async function lookUp(envToken: string): Promise<InstagramAccount> {
+  async function lookUp(envToken: string): Promise<InstagramAccount[]> {
     const key = recordKey(envToken);
     const failureKey = `ig:key-failure:${key}`;
-    const unknown = (error: string): InstagramAccount => ({ id: `unknown:${key.slice(0, 8)}`, username: "", error });
+    const unknown = (error: string) => [{ id: `unknown:${key.slice(0, 8)}`, username: "", error }];
 
     const failure = await store.getCache<string>(failureKey);
     if (failure) return unknown(failure);
     try {
-      const { id, username } = await createInstagram(envToken, fetchImpl).me();
+      const accounts = await createInstagram(envToken, fetchImpl).accounts();
       const record: TokenRecord = {
-        userId: id,
-        username,
+        accounts,
         encryptedToken: encrypt(envToken, envToken),
         tokenKnownSince: now().toISOString(),
       };
       await store.putRecord(TOKENS, key, record);
-      return { id, username };
+      return accounts;
     } catch (error) {
       if (!(error instanceof InstagramError)) throw error;
       await store.setCache(failureKey, error.message, FAILURE_SECONDS);
@@ -87,15 +86,15 @@ export function createAccounts(
       if (envTokens.length === 0) return [];
       const records = await readRecords();
       const found = await Promise.all(
-        envTokens.map(async (envToken): Promise<InstagramAccount> => {
+        envTokens.map(async (envToken): Promise<InstagramAccount[]> => {
           const record = records[recordKey(envToken)];
           if (!record) return lookUp(envToken);
-          const { userId: id, username, error } = record;
-          return { id, username, ...(error && { error }) };
+          const { error } = record;
+          return record.accounts.map((account) => ({ ...account, ...(error && { error }) }));
         }),
       );
       const accounts = new Map<string, InstagramAccount>();
-      for (const account of found) {
+      for (const account of found.flat()) {
         const other = accounts.get(account.id);
         if (!other || (other.error && !account.error)) accounts.set(account.id, account);
       }
@@ -106,13 +105,16 @@ export function createAccounts(
       const records = await readRecords();
       for (const envToken of envTokens) {
         const record = records[recordKey(envToken)];
-        if (record?.userId !== accountId || record.error) continue;
+        if (!record || record.error || !record.accounts.some(({ id }) => id === accountId)) continue;
         return createInstagram(decrypt(record.encryptedToken, envToken), fetchImpl);
       }
       throw new InstagramError("auth", NO_KEY);
     },
 
-    /** Tokens last 60 days. Instagram renews them once they are a day old. */
+    /**
+     * Instagram login tokens last 60 days and can be renewed once they are a day old. Unified login
+     * tokens stay the same, so this only notices when one stopped working.
+     */
     async refresh(): Promise<void> {
       const records = await readRecords();
       const current = new Map(envTokens.map((envToken) => [recordKey(envToken), envToken]));
@@ -125,7 +127,7 @@ export function createAccounts(
         const age = now().getTime() - Date.parse(record.lastRefreshedAt ?? record.tokenKnownSince);
         if (age < (record.lastRefreshedAt ? RENEW_EVERY_MS : DAY)) continue;
         try {
-          const { token } = await createInstagram(decrypt(record.encryptedToken, envToken), fetchImpl).refreshToken();
+          const token = await createInstagram(decrypt(record.encryptedToken, envToken), fetchImpl).refreshToken();
           await store.putRecord(TOKENS, key, {
             ...record,
             encryptedToken: encrypt(token, envToken),
@@ -133,7 +135,7 @@ export function createAccounts(
             error: undefined,
           });
         } catch (error) {
-          console.error(`Instagram, renewing the key of ${record.username}:`, error);
+          console.error(`Instagram, renewing the key of ${record.accounts.map((a) => a.username).join(", ")}:`, error);
           // Otherwise the current token still works and tomorrow's run tries again.
           if (error instanceof InstagramError && error.kind === "auth") {
             await store.putRecord(TOKENS, key, { ...record, error: error.message });

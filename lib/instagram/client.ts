@@ -1,8 +1,18 @@
 import type { ContainerStatus, InstagramClient } from "./types";
 import { InstagramError } from "./types";
 
-const BASE = "https://graph.instagram.com";
 const VERSION = "v27.0";
+
+/**
+ * Meta issues two kinds of key, and each works only on its own host. Newer apps offer "Unified
+ * login", whose keys start with EAA; "Instagram login" keys start with IG.
+ * https://developers.facebook.com/documentation/instagram-platform/overview
+ */
+const isUnified = (token: string) => token.startsWith("EAA");
+
+const NO_ACCOUNTS =
+  "This access key has no Instagram account. Create it again and select your Instagram account when Meta asks. " +
+  "If that doesn't help, add the business_management permission first.";
 
 const AUTH_CODES = new Set([190, 102]);
 /** Server trouble, rate limits, and media Instagram has not finished fetching. */
@@ -52,7 +62,9 @@ function mapGraphError(status: number, err: GraphError, token: string): Instagra
   if (code === 10 || (code >= 200 && code <= 299)) {
     return new InstagramError(
       "rejected",
-      "The access key may not post. Create it again with the instagram_business_content_publish permission.",
+      `The access key may not post. Create it again with the ${
+        isUnified(token) ? "instagram_content_publish" : "instagram_business_content_publish"
+      } permission.`,
     );
   }
   if (err.is_transient || status === 429 || status >= 500 || TEMPORARY_CODES.has(code)) {
@@ -75,19 +87,17 @@ function parse(text: string): Record<string, unknown> {
 }
 
 /**
- * Extract an id field from a JSON response body received as text.
+ * Extract the id from a JSON response body received as text.
  * Handles ids that arrive as JSON numbers beyond Number.MAX_SAFE_INTEGER.
  */
-function extractId(text: string, field = "id"): string {
-  // Match "field": <number> or "field": "<string>"
-  const numMatch = new RegExp(`"${field}"\\s*:\\s*(\\d+)`).exec(text);
-  if (numMatch) return numMatch[1];
-  const strMatch = new RegExp(`"${field}"\\s*:\\s*"([^"]+)"`).exec(text);
-  if (strMatch) return strMatch[1];
-  return "";
+function extractId(text: string): string {
+  return /"id"\s*:\s*"?([^",}\s]+)/.exec(text)?.[1] ?? "";
 }
 
 export function createInstagram(token: string, fetchImpl: typeof fetch = fetch): InstagramClient {
+  const unified = isUnified(token);
+  const base = unified ? "https://graph.facebook.com" : "https://graph.instagram.com";
+
   /** Returns the body as text, because ids can be too large for JSON numbers. */
   async function send(url: URL, init: RequestInit, timeoutMs: number): Promise<string> {
     let response: Response;
@@ -113,7 +123,7 @@ export function createInstagram(token: string, fetchImpl: typeof fetch = fetch):
   }
 
   function get(path: string, params: Record<string, string>): Promise<string> {
-    const url = new URL(`${BASE}/${path}`);
+    const url = new URL(`${base}/${path}`);
     url.searchParams.set("access_token", token);
     for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
     return send(url, {}, 15_000);
@@ -121,7 +131,7 @@ export function createInstagram(token: string, fetchImpl: typeof fetch = fetch):
 
   function post(path: string, body: Record<string, unknown>, timeoutMs = 15_000): Promise<string> {
     return send(
-      new URL(`${BASE}/${path}`),
+      new URL(`${base}/${path}`),
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -131,18 +141,21 @@ export function createInstagram(token: string, fetchImpl: typeof fetch = fetch):
     );
   }
 
-  async function me(): Promise<{ id: string; username: string }> {
-    const text = await get(`${VERSION}/me`, { fields: "user_id,username" });
-    let obj = parse(text);
-    // Accept {data:[{...}]} or the object itself
-    if (Array.isArray(obj.data) && obj.data.length > 0) {
-      obj = obj.data[0] as Record<string, unknown>;
-    }
-    // Extract user_id safely (may be a large integer in the JSON text)
-    const userId = extractId(text, "user_id") || extractId(text, "id") || String(obj.id ?? "");
-    const username = String(obj.username ?? "");
-    if (!userId || !username) throw new InstagramError("temporary", UNREADABLE);
-    return { id: userId, username };
+  async function accounts(): Promise<{ id: string; username: string }[]> {
+    const text = unified
+      ? await get(`${VERSION}/me/assigned_instagram_accounts`, { fields: "id,username", limit: "100" })
+      : await get(`${VERSION}/me`, { fields: "user_id,username" });
+    // Quote numeric ids before parsing, because they can be too large for JSON numbers.
+    const obj = parse(text.replace(/("(?:user_)?id"\s*:\s*)(\d+)/g, '$1"$2"'));
+    if (unified && !Array.isArray(obj.data)) throw new InstagramError("temporary", UNREADABLE);
+    const found = (Array.isArray(obj.data) ? obj.data : [obj]) as Record<string, unknown>[];
+    if (found.length === 0) throw new InstagramError("rejected", NO_ACCOUNTS);
+    return found.map((account) => {
+      const id = String(account.user_id ?? account.id ?? "");
+      const username = String(account.username ?? "");
+      if (!id || !username) throw new InstagramError("temporary", UNREADABLE);
+      return { id, username };
+    });
   }
 
   async function createReel(input: {
@@ -191,15 +204,19 @@ export function createInstagram(token: string, fetchImpl: typeof fetch = fetch):
     return obj.permalink ? String(obj.permalink) : null;
   }
 
-  async function refreshToken(): Promise<{ token: string; expiresIn: number }> {
+  async function refreshToken(): Promise<string> {
+    if (unified) {
+      // Renewing these needs the app's secret, so they are created without an end date instead.
+      await accounts();
+      return token;
+    }
     // This endpoint is not versioned
     const obj = parse(await get("refresh_access_token", { grant_type: "ig_refresh_token" }));
-    const expiresIn = Number(obj.expires_in);
-    if (typeof obj.access_token !== "string" || !obj.access_token || !(expiresIn > 0)) {
+    if (typeof obj.access_token !== "string" || !obj.access_token) {
       throw new InstagramError("temporary", UNREADABLE);
     }
-    return { token: obj.access_token, expiresIn };
+    return obj.access_token;
   }
 
-  return { me, createReel, containerStatus, publish, permalink, refreshToken };
+  return { accounts, createReel, containerStatus, publish, permalink, refreshToken };
 }

@@ -25,7 +25,7 @@ function fakeInstagram(now: () => number) {
   const containers = new Map<string, Container>();
   const posts: { accountId: string; url: string; caption: string }[] = [];
   const client = {
-    me: vi.fn(async () => ({ id: "ig1", username: "one" })),
+    accounts: vi.fn(async () => [{ id: "ig1", username: "one" }]),
     createReel: vi.fn(async ({ accountId, videoUrl, caption }: { accountId: string; videoUrl: string; caption: string }) => {
       const id = `c${containers.size + 1}`;
       containers.set(id, { ready: now() + 12_000, published: false, accountId, caption, url: videoUrl });
@@ -43,7 +43,7 @@ function fakeInstagram(now: () => number) {
       return `m${posts.length}`;
     }),
     permalink: vi.fn(async (id: string): Promise<string | null> => `https://www.instagram.com/reel/${id}/`),
-    refreshToken: vi.fn(async () => ({ token: "t", expiresIn: 1 })),
+    refreshToken: vi.fn(async () => "t"),
   } satisfies InstagramClient;
   return { client, containers, posts };
 }

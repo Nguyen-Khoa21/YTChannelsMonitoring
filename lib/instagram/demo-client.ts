@@ -35,8 +35,8 @@ function accountId(username: string): string {
 export function createDemoInstagram(username: string): InstagramClient {
   const id = accountId(username);
 
-  async function me() {
-    return { id, username };
+  async function accounts() {
+    return [{ id, username }];
   }
 
   async function createReel(input: {
@@ -86,9 +86,9 @@ export function createDemoInstagram(username: string): InstagramClient {
     return "https://www.instagram.com/";
   }
 
-  async function refreshToken(): Promise<{ token: string; expiresIn: number }> {
-    return { token: `demo_token_${id}`, expiresIn: 60 * 24 * 60 * 60 };
+  async function refreshToken(): Promise<string> {
+    return `demo_token_${id}`;
   }
 
-  return { me, createReel, containerStatus, publish, permalink, refreshToken };
+  return { accounts, createReel, containerStatus, publish, permalink, refreshToken };
 }
