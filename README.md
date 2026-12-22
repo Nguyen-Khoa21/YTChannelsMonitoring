@@ -53,8 +53,9 @@ Then open http://localhost:3210. Without an API key it shows sample data. For re
 
 ## How the numbers work
 
-- **Live:** subscribers and views refresh every minute while the page is open. Likes and videos refresh every 10 minutes.
+- **Live:** subscribers refresh every minute while the page is open. Views, likes and videos refresh at least every 10 minutes.
 - **YouTube's own delay:** these are the public counts, which can trail YouTube Studio.
+- **Views:** YouTube's channel total or the sum of your public videos' views, whichever is higher. The channel total can stay at 0 on a new channel after its videos start getting views.
 - **Subscribers:** exact below 1,000. Above that YouTube rounds down to three digits, so 1,234 shows as 1,230 and gains move in steps.
 - **Gains:** counted from when you add a channel. YouTube doesn't publish earlier history.
 - **Likes:** added up from each public video, up to 1,000 videos per channel. Deleting a video or making it private lowers the total.

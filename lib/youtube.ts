@@ -43,7 +43,7 @@ export type LiveChannel = {
   videoCount: number;
 };
 
-export type Uploads = { likes: number; partial: boolean; videos: Video[] };
+export type Uploads = { views: number; likes: number; partial: boolean; videos: Video[] };
 
 export type YouTubeClient = {
   resolveChannel(ref: ChannelRef): Promise<LiveChannel>;
@@ -292,7 +292,7 @@ export function createYouTube(apiKey: string, fetchImpl: typeof fetch = fetch): 
   }
 
   async function fetchUploads(playlistId: string | null): Promise<Uploads> {
-    const none: Uploads = { likes: 0, partial: false, videos: [] };
+    const none: Uploads = { views: 0, likes: 0, partial: false, videos: [] };
     if (!playlistId) return none;
 
     let uploads: Awaited<ReturnType<typeof uploadIds>>;
@@ -315,6 +315,7 @@ export function createYouTube(apiKey: string, fetchImpl: typeof fetch = fetch): 
     );
     const videos = batches.flatMap((b) => b.items ?? []).map(toVideo);
     return {
+      views: videos.reduce((sum, v) => sum + v.views, 0),
       likes: videos.reduce((sum, v) => sum + (v.likes ?? 0), 0),
       partial: uploads.partial,
       videos: videos

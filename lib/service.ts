@@ -1,12 +1,13 @@
 import { demoDeps } from "./demo";
 import { getStore, SetupError, type Store } from "./store";
 import { todayDate } from "./time";
-import type { Channel, ChannelStats, Counts, DashboardData, Snapshot, Video } from "./types";
+import type { Channel, ChannelStats, Counts, DashboardData, Snapshot } from "./types";
 import {
   createYouTube,
   parseChannelInput,
   YouTubeError,
   type LiveChannel,
+  type Uploads,
   type YouTubeClient,
 } from "./youtube";
 
@@ -16,7 +17,7 @@ const UPLOADS_MS = 10 * 60_000;
 const KEEP_SECONDS = 30 * 24 * 60 * 60;
 
 const DASHBOARD_KEY = "dashboard";
-const uploadsKey = (id: string) => `uploads:${id}`;
+const uploadsKey = (id: string) => `uploads:v2:${id}`;
 
 export type Deps = {
   store: Store;
@@ -36,7 +37,7 @@ export class ServiceError extends Error {
   }
 }
 
-type UploadsReading = { at: string; likes: number; partial: boolean; videos: Video[] };
+type UploadsReading = Uploads & { at: string };
 
 const messageOf = (error: unknown) =>
   error instanceof YouTubeError ? error.message : "Could not read YouTube. Try again shortly.";
@@ -100,7 +101,8 @@ export function createService({ store, youtube, demo, now = () => new Date() }: 
     const { reading, error } = await readUploads(live, force);
     const counts: Counts = {
       subs: live.subs,
-      views: live.views,
+      // YouTube's channel total trails its video counts, and can sit at 0 on a new channel.
+      views: Math.max(live.views, reading?.views ?? history.at(-1)?.last.views ?? 0),
       likes: reading?.likes ?? history.at(-1)?.last.likes ?? null,
     };
 

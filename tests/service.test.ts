@@ -22,7 +22,7 @@ function setup() {
       const found = channels.get(id);
       return found ? [[id, found] as const] : [];
     }))),
-    fetchUploads: vi.fn(async (_: string | null): Promise<Uploads> => ({ likes: 7, partial: false, videos: [] })),
+    fetchUploads: vi.fn(async (_: string | null): Promise<Uploads> => ({ views: 0, likes: 7, partial: false, videos: [] })),
   };
   const store: Store = memoryStore();
   const service = createService({ store, youtube, demo: false, now: () => new Date(clock) });
@@ -60,6 +60,27 @@ describe("service", () => {
     pass(10 * MIN);
     await service.getDashboard();
     expect(youtube.fetchUploads).toHaveBeenCalledTimes(2);
+  });
+
+  it("adds up video views while YouTube's channel total lags behind", async () => {
+    const { service, youtube, channels, pass } = setup();
+    channels.set(A, { ...live(A, 4), views: 0 });
+    youtube.fetchUploads.mockResolvedValue({ views: 1176, likes: 36, partial: false, videos: [] });
+    await service.addChannel(A);
+    expect((await service.getDashboard()).channels[0]).toMatchObject({
+      counts: { views: 1176 },
+      history: [{ first: { views: 1176 }, last: { views: 1176 } }],
+    });
+
+    // A partial catch-up must not pull the number down.
+    channels.set(A, { ...live(A, 4), views: 900 });
+    pass(MIN);
+    expect((await service.getDashboard()).channels[0].counts.views).toBe(1176);
+
+    // Once ahead (it also counts removed videos), the channel total is used.
+    channels.set(A, { ...live(A, 4), views: 1300 });
+    pass(MIN);
+    expect((await service.getDashboard()).channels[0].counts.views).toBe(1300);
   });
 
   it("shows adds and removals at once", async () => {
@@ -105,7 +126,7 @@ describe("service", () => {
     pass(11 * MIN);
     youtube.fetchUploads.mockImplementation(async (id) => {
       if (id?.includes("aaa")) throw down;
-      return { likes: 9, partial: false, videos: [] };
+      return { views: 0, likes: 9, partial: false, videos: [] };
     });
     const [a, b] = (await service.getDashboard()).channels;
     expect(a).toMatchObject({ counts: { likes: 7 }, error: expect.stringContaining("Likes") });
@@ -121,7 +142,7 @@ describe("service", () => {
     expect(stat).toMatchObject({ counts: { subs: 10, likes: null }, history: [] });
     expect((await store.getHistory([A]))[A]).toEqual([]);
 
-    youtube.fetchUploads.mockResolvedValue({ likes: 50, partial: false, videos: [] });
+    youtube.fetchUploads.mockResolvedValue({ views: 0, likes: 50, partial: false, videos: [] });
     pass(MIN);
     expect((await service.getDashboard()).channels[0].history[0].first.likes).toBe(50);
   });
@@ -144,7 +165,7 @@ describe("service", () => {
     await service.addChannel(B);
     await service.getDashboard();
     channels.set(A, live(A, 20));
-    youtube.fetchUploads.mockResolvedValue({ likes: 8, partial: false, videos: [] });
+    youtube.fetchUploads.mockResolvedValue({ views: 0, likes: 8, partial: false, videos: [] });
     pass(1000);
     expect(await service.saveDailySnapshots()).toBe(2);
     expect((await store.getHistory([A]))[A][0]).toMatchObject({ first: { subs: 10, likes: 7 }, last: { subs: 20, likes: 8 } });

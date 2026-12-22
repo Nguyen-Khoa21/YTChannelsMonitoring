@@ -231,7 +231,7 @@ export function Dashboard() {
       {total && (
         <footer className="note">
           YouTube rounds subscriber counts down from 1,000 up, so 1,234 shows as 1,230. Subscribers
-          and views refresh every minute, likes and videos every 10 minutes.
+          refresh every minute, views, likes and videos at least every 10 minutes.
         </footer>
       )}
     </div>

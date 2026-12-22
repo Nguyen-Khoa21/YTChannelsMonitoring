@@ -30,6 +30,9 @@ export interface Store {
   incr(key: string, ttlSeconds: number): Promise<number>;
 }
 
+/** v2: earlier readings took views from YouTube's lagging channel total, a false baseline. */
+const historyKey = (id: string) => `history:v2:${id}`;
+
 type HistoryFields = Record<string, Counts>; // "2026-01-31:first" | "2026-01-31:last"
 
 function toSnapshots(fields: HistoryFields | null | undefined): Snapshot[] {
@@ -73,13 +76,13 @@ export class RedisStore implements Store {
   async getHistory(ids: string[]) {
     if (ids.length === 0) return {};
     const pipeline = this.redis.pipeline();
-    for (const id of ids) pipeline.hgetall(this.key(`history:${id}`));
+    for (const id of ids) pipeline.hgetall(this.key(historyKey(id)));
     const results = await pipeline.exec<(HistoryFields | null)[]>();
     return Object.fromEntries(ids.map((id, i) => [id, toSnapshots(results[i])]));
   }
 
   async recordSnapshot(id: string, date: string, counts: Counts) {
-    const key = this.key(`history:${id}`);
+    const key = this.key(historyKey(id));
     await this.redis
       .multi()
       .hsetnx(key, `${date}:first`, counts)

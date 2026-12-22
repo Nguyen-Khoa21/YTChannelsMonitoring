@@ -124,10 +124,10 @@ describe("uploads", () => {
     });
   }
 
-  it("adds up likes across pages and keeps the latest 6 videos", async () => {
+  it("adds up views and likes across pages and keeps the latest 6 videos", async () => {
     const { client } = library(120, (i) => (i === 0 ? undefined : "2"));
     const result = await client.fetchUploads("UU");
-    expect(result).toMatchObject({ likes: 238, partial: false });
+    expect(result).toMatchObject({ views: 600, likes: 238, partial: false });
     expect(result.videos.map((v) => v.id)).toEqual(["v0", "v1", "v2", "v3", "v4", "v5"]);
     expect(result.videos[0].likes).toBeNull();
   });
@@ -143,7 +143,7 @@ describe("uploads", () => {
   });
 
   it("treats a missing or empty uploads playlist as no videos", async () => {
-    const none = { likes: 0, partial: false, videos: [] };
+    const none = { views: 0, likes: 0, partial: false, videos: [] };
     const missing = fakeYouTube(() =>
       Response.json({ error: { errors: [{ reason: "playlistNotFound" }] } }, { status: 404 }),
     );
