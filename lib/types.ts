@@ -34,7 +34,7 @@ export type Video = {
 export type ChannelStats = Channel & {
   counts: Counts;
   videoCount: number;
-  /** Newest first, at most 6. */
+  /** Newest first. */
   videos: Video[];
   /** Oldest first; the last entry is today. */
   history: Snapshot[];

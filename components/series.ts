@@ -1,6 +1,6 @@
 import type { Metric } from "@/lib/format";
 import { day } from "@/lib/format";
-import { gains, RANGES, shiftDate, type Gains, type RangeKey } from "@/lib/gains";
+import { gains, RANGES, rangeDates, shiftDate, type Gains, type RangeKey } from "@/lib/gains";
 import type { ChannelStats } from "@/lib/types";
 
 export type Bin = {
@@ -42,7 +42,7 @@ function dailyGains(channel: ChannelStats, metric: Metric, today: string): Map<s
 
 export type Series = { bins: Bin[]; binDays: number };
 
-/** "Today" keeps a week on screen for context. Long spans are grouped so columns stay readable. */
+/** "Today" and "Yesterday" keep a week on screen for context. Long spans are grouped so columns stay readable. */
 export function buildSeries(
   channels: ChannelStats[],
   metric: Metric,
@@ -56,10 +56,11 @@ export function buildSeries(
     asked === null ? Math.max(7, daysBetween(earliest, today) + 1) : Math.max(7, asked);
   const binDays = span <= 42 ? 1 : span <= 300 ? 7 : 28;
   const count = Math.ceil(span / binDays);
+  const { end: lastDay } = rangeDates(today, range);
   const daily = channels.map((c) => dailyGains(c, metric, today));
 
   const bins = Array.from({ length: count }, (_, i): Bin => {
-    const end = shiftDate(today, -(count - 1 - i) * binDays);
+    const end = shiftDate(lastDay, -(count - 1 - i) * binDays);
     const start = shiftDate(end, -(binDays - 1));
     const parts = daily.map((days) =>
       addUp(Array.from({ length: binDays }, (_, d) => days.get(shiftDate(start, d)) ?? null)),
@@ -72,7 +73,9 @@ export function buildSeries(
           ? `${day(start, today)} to ${day(end, today)}`
           : end === today
             ? `Today, ${day(end)}`
-            : day(end, today),
+            : end === shiftDate(today, -1)
+              ? `Yesterday, ${day(end, today)}`
+              : day(end, today),
       total: addUp(parts),
       parts,
     };
@@ -89,14 +92,14 @@ export function runningTotals(
 ): number[] {
   const { history, counts } = channel;
   if (!history.length) return [];
-  const asked = RANGES.find((r) => r.key === range)!.days;
-  const start = asked === null ? history[0].date : shiftDate(today, -(asked - 1));
+  const { start: asked, end } = rangeDates(today, range);
+  const start = asked ?? history[0].date;
   const before = history.findLast((s) => s.date < start);
-  const inside = history.filter((s) => s.date >= start && s.date < today);
+  const inside = history.filter((s) => s.date >= start && s.date <= end && s.date < today);
   return [
     (before ? before.last : history[0].first)[metric],
     ...inside.map((s) => s.last[metric]),
-    counts[metric],
+    ...(end === today ? [counts[metric]] : []),
   ].filter((v): v is number => v !== null);
 }
 
@@ -104,9 +107,11 @@ export function runningTotals(
 export function period(since: string | null, today: string, range: RangeKey): string {
   const asked = RANGES.find((r) => r.key === range)!.days;
   if (asked === null) return since ? `since ${day(since, today)}` : "";
-  const start = shiftDate(today, -(asked - 1));
-  if (since && since !== start) return `since ${day(since, today)}`;
-  return asked === 1 ? "today" : `in ${asked} days`;
+  const { start, end } = rangeDates(today, range);
+  if (since && since !== start) {
+    return end === today ? `since ${day(since, today)}` : `from ${day(since, today)} to ${day(end, today)}`;
+  }
+  return asked === 1 ? range : `in ${asked} days`;
 }
 
 export type Totals = {
@@ -134,6 +139,12 @@ export function totals(channels: ChannelStats[], today: string, range: RangeKey)
         : `${short.length} channels have shorter history, the newest since ${day(newest, today)}.`,
     );
   }
+  const unread = range === "yesterday" ? all.filter((g) => !g.since).length : 0;
+  if (unread) {
+    notes.push(
+      `${unread} ${unread === 1 ? "channel has" : "channels have"} no reading for yesterday, so the gains leave ${unread === 1 ? "it" : "them"} out.`,
+    );
+  }
   const hidden = channels.filter((c) => c.counts.subs === null).length;
   if (hidden) {
     notes.push(
@@ -147,7 +158,7 @@ export function totals(channels: ChannelStats[], today: string, range: RangeKey)
       : asked === null
         ? "since added"
         : asked === 1
-          ? "today"
+          ? range
           : `in ${asked} days`;
 
   return {

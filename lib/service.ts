@@ -17,7 +17,7 @@ const UPLOADS_MS = 10 * 60_000;
 const KEEP_SECONDS = 30 * 24 * 60 * 60;
 
 const DASHBOARD_KEY = "dashboard";
-const uploadsKey = (id: string) => `uploads:v2:${id}`;
+const uploadsKey = (id: string) => `uploads:v3:${id}`;
 
 export type Deps = {
   store: Store;

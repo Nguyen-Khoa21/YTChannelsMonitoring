@@ -4,7 +4,6 @@ import type { VideoSource, YouTubeVideo } from "./instagram/types";
 const API = "https://www.googleapis.com/youtube/v3";
 const PAGE = 50;
 export const MAX_VIDEOS = 1000;
-export const LATEST_VIDEOS = 6;
 
 export type YouTubeErrorKind = "bad_input" | "not_found" | "bad_key" | "quota" | "unavailable";
 
@@ -346,9 +345,7 @@ export function createYouTube(apiKey: string, fetchImpl: typeof fetch = fetch): 
       views: videos.reduce((sum, v) => sum + v.views, 0),
       likes: videos.reduce((sum, v) => sum + (v.likes ?? 0), 0),
       partial: uploads.partial,
-      videos: videos
-        .sort((a, b) => b.publishedAt.localeCompare(a.publishedAt))
-        .slice(0, LATEST_VIDEOS),
+      videos: videos.sort((a, b) => b.publishedAt.localeCompare(a.publishedAt)),
     };
   }
 

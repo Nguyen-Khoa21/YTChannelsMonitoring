@@ -4,11 +4,11 @@ import { useEffect, useRef, useState } from "react";
 import { day, fullNumber, METRICS, MISSING, number, plural, type Metric } from "@/lib/format";
 import { gains, type RangeKey } from "@/lib/gains";
 import type { ChannelStats } from "@/lib/types";
+import { orderVideos, VIDEO_ORDERS, type VideoOrder } from "@/lib/videos";
 import { Delta } from "./Delta";
+import { Segmented } from "./Segmented";
 import { period, runningTotals } from "./series";
 import { Sparkline } from "./Sparkline";
-
-const PREVIEW = 3;
 
 export function ChannelCard({
   channel,
@@ -27,7 +27,7 @@ export function ChannelCard({
   const [confirming, setConfirming] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [removeError, setRemoveError] = useState<string | null>(null);
-  const [showAll, setShowAll] = useState(false);
+  const [order, setOrder] = useState<VideoOrder>("latest");
   const removeButton = useRef<HTMLButtonElement>(null);
   const keepButton = useRef<HTMLButtonElement>(null);
 
@@ -38,7 +38,7 @@ export function ChannelCard({
   const gain = gains(channel.counts, channel.history, today, range);
   const url = `https://www.youtube.com/channel/${channel.id}`;
   const metricLabel = METRICS.find((m) => m.key === metric)!.label;
-  const videos = showAll ? channel.videos : channel.videos.slice(0, PREVIEW);
+  const videos = orderVideos(channel.videos, order);
 
   const cancel = () => {
     setConfirming(false);
@@ -119,7 +119,11 @@ export function ChannelCard({
         })}
       </dl>
       <p className="note">
-        {gain.since ? `Gains ${period(gain.since, today, range)}.` : "Gains start with the next reading."}
+        {gain.since
+          ? `Gains ${period(gain.since, today, range)}.`
+          : range === "yesterday"
+            ? "No reading for yesterday."
+            : "Gains start with the next reading."}
         {channel.likesPartial && " Likes cover the newest uploads only."}
       </p>
 
@@ -128,7 +132,18 @@ export function ChannelCard({
         <Sparkline values={runningTotals(channel, metric, today, range)} label={metricLabel} />
       </div>
 
-      <h4>Latest videos</h4>
+      <div className="videos-head">
+        <h4>Videos</h4>
+        {channel.videos.length > 1 && (
+          <Segmented
+            name={`videos-${channel.id}`}
+            label={`Order of ${channel.title} videos`}
+            options={VIDEO_ORDERS}
+            value={order}
+            onChange={setOrder}
+          />
+        )}
+      </div>
       {videos.length ? (
         <ul className="videos">
           {videos.map((v) => (
@@ -147,11 +162,6 @@ export function ChannelCard({
         </ul>
       ) : (
         <p className="note">No public videos yet.</p>
-      )}
-      {channel.videos.length > PREVIEW && (
-        <button type="button" className="text-button" aria-expanded={showAll} onClick={() => setShowAll((v) => !v)}>
-          {showAll ? "Show fewer" : `Show ${channel.videos.length - PREVIEW} more`}
-        </button>
       )}
     </article>
   );

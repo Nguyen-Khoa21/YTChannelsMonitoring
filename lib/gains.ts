@@ -1,9 +1,10 @@
 import type { Counts, Snapshot } from "./types";
 
-export type RangeKey = "today" | "7d" | "28d" | "all";
+export type RangeKey = "today" | "yesterday" | "7d" | "28d" | "all";
 
 export const RANGES: { key: RangeKey; label: string; days: number | null }[] = [
   { key: "today", label: "Today", days: 1 },
+  { key: "yesterday", label: "Yesterday", days: 1 },
   { key: "7d", label: "7 days", days: 7 },
   { key: "28d", label: "28 days", days: 28 },
   { key: "all", label: "Since added", days: null },
@@ -25,12 +26,21 @@ export function shiftDate(date: string, days: number): string {
   return d.toISOString().slice(0, 10);
 }
 
+/** First and last day of a range, both included. "Since added" has no fixed first day. */
+export function rangeDates(today: string, range: RangeKey): { start: string | null; end: string } {
+  const days = RANGES.find((r) => r.key === range)!.days;
+  const end = range === "yesterday" ? shiftDate(today, -1) : today;
+  return { start: days === null ? null : shiftDate(end, -(days - 1)), end };
+}
+
 const diff = (now: number | null, then: number | null) =>
   now === null || then === null ? null : now - then;
 
 /**
- * Current numbers minus the baseline: the closing reading of the last saved day
- * before the range, or the very first reading when the channel is newer than that.
+ * Numbers at the end of the range minus the baseline: the closing reading of the last
+ * saved day before the range, or the very first reading when the channel is newer than
+ * that. A range ending today uses the current numbers; one ending earlier needs a saved
+ * reading for its last day.
  */
 export function gains(
   counts: Counts,
@@ -38,17 +48,17 @@ export function gains(
   today: string,
   range: RangeKey,
 ): Gains {
-  if (history.length === 0) {
+  const { start, end } = rangeDates(today, range);
+  const closing = end === today ? counts : history.find((s) => s.date === end)?.last;
+  if (history.length === 0 || !closing) {
     return { subs: null, views: null, likes: null, since: null, partial: true };
   }
-  const days = RANGES.find((r) => r.key === range)!.days;
-  const start = days === null ? null : shiftDate(today, -(days - 1));
   const before = start === null ? undefined : history.findLast((s) => s.date < start);
   const base = before ? before.last : history[0].first;
   return {
-    subs: diff(counts.subs, base.subs),
-    views: diff(counts.views, base.views),
-    likes: diff(counts.likes, base.likes),
+    subs: diff(closing.subs, base.subs),
+    views: diff(closing.views, base.views),
+    likes: diff(closing.likes, base.likes),
     since: before ? shiftDate(before.date, 1) : history[0].date,
     partial: start !== null && !before,
   };

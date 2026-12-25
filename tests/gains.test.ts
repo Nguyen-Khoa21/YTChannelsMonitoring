@@ -28,6 +28,25 @@ describe("gains", () => {
     expect(gains(c(7), [day("2026-01-10", 7)], "2026-01-10", "today")).toMatchObject({ subs: 0, partial: true });
   });
 
+  it("counts yesterday between two closing readings, whatever today brings", () => {
+    expect(gains(c(15), history, "2026-01-10", "yesterday")).toEqual({
+      subs: 5, views: 50, likes: 10, since: "2026-01-02", partial: false,
+    });
+    const daily = [day("2026-01-08", 1, 3), day("2026-01-09", 4, 10), day("2026-01-10", 11, 12)];
+    expect(gains(c(99), daily, "2026-01-10", "yesterday")).toMatchObject({ subs: 7, since: "2026-01-09" });
+  });
+
+  it("starts a channel added yesterday from its first reading", () => {
+    const added = [day("2026-01-09", 6, 10), day("2026-01-10", 11, 12)];
+    expect(gains(c(15), added, "2026-01-10", "yesterday")).toMatchObject({ subs: 4, since: "2026-01-09", partial: true });
+  });
+
+  it("has no gain for yesterday without a reading that day", () => {
+    for (const saved of [[day("2026-01-10", 7)], [day("2026-01-07", 1, 5), day("2026-01-10", 7)]]) {
+      expect(gains(c(9), saved, "2026-01-10", "yesterday")).toMatchObject({ subs: null, views: null, since: null });
+    }
+  });
+
   it("leaves unknown numbers unknown, and allows losses", () => {
     const base = [{ date: "2026-01-01", first: c(9), last: { ...c(9), subs: null } }];
     expect(gains({ subs: 3, views: 1, likes: null }, base, "2026-01-02", "today")).toMatchObject({

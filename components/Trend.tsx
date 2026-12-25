@@ -29,6 +29,7 @@ export function Trend({
     () => buildSeries(channels, metric, today, range),
     [channels, metric, today, range],
   );
+  const oneDay = range === "today" || range === "yesterday";
   const names = channels.map((c) => c.title);
   const label = METRICS.find((m) => m.key === metric)!.label;
   const unit = binDays === 1 ? "day" : binDays === 7 ? "week" : "4 weeks";
@@ -42,7 +43,7 @@ export function Trend({
         <div>
           <h2 id="trend-title">{title}</h2>
           <p className="note">
-            {range === "today" ? "All channels together, with the past week for context" : "All channels together"}
+            {oneDay ? "All channels together, with the week before for context" : "All channels together"}
           </p>
         </div>
         <Segmented
@@ -78,7 +79,7 @@ export function Trend({
       ) : (
         <div className={channels.length > 1 ? "trend-grid" : undefined}>
           <div>
-            <ColumnChart bins={bins} names={names} label={title} highlightLast={range === "today"} />
+            <ColumnChart bins={bins} names={names} label={title} highlightLast={oneDay} />
             {flat && (
               <p className="note">
                 {known.length

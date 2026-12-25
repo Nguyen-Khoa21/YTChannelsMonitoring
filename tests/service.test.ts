@@ -196,7 +196,7 @@ describe("sample data", () => {
     for (const c of before.channels) {
       expect(c.title).toMatch(/^Sample/);
       expect(c.history).toHaveLength(41);
-      expect(c.videos).toHaveLength(6);
+      expect(c.videos).toHaveLength(c.videoCount);
       const views = c.history.map((s) => s.last.views);
       expect(views).toEqual([...views].sort((x, y) => x - y));
       expect(c.counts.likes).toBeGreaterThan(0);

@@ -1,6 +1,6 @@
 # Channel dashboard
 
-Subscribers, views and likes across your YouTube channels, with gains for today, 7 days, 28 days, or since you added them.
+Subscribers, views and likes across your YouTube channels, with gains for today, yesterday, 7 days, 28 days, or since you added them.
 
 ## Put it online
 
@@ -124,7 +124,7 @@ Then open http://localhost:3210. Without an API key it shows sample data. For re
 
 [YouTube's developer policies](https://developers.google.com/youtube/terms/developer-policies) say public counts fetched with an API key may be stored for up to 30 days, then must be deleted or refreshed. They also limit combining numbers from channels with different owners.
 
-This dashboard keeps daily counts for longer than that, which is what **Since added** uses. Today, 7 days and 28 days fit within the limit. Add only channels you own, because the totals combine every channel on the page.
+This dashboard keeps daily counts for longer than that, which is what **Since added** uses. Today, Yesterday, 7 days and 28 days fit within the limit. Add only channels you own, because the totals combine every channel on the page.
 
 ## Checks
 
